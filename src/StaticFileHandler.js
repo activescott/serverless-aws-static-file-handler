@@ -149,6 +149,11 @@ class StaticFileHandler {
       requestPath = event.path
     }
     let filePath = path.join(this.clientFilesPath, requestPath)
+    if (!StaticFileHandler.isPathInsideRoot(this.clientFilesPath, filePath)) {
+      // NOTE: avoid leaking full local path
+      const fileName = path.basename(filePath)
+      return this.responseAsError(`File ${fileName} does not exist`, 404)
+    }
     return this.readFileAsResponse(filePath, context).catch((err) => {
       throw new Error(
         `Unable to read client file '${requestPath}'. Error: ${err}`
@@ -269,6 +274,25 @@ class StaticFileHandler {
       "text/html",
       false
     )
+  }
+
+  /**
+   * Returns true if targetPath resolves to rootPath or to something inside it.
+   * @param {string} rootPath The directory files are served from.
+   * @param {string} targetPath The path that is about to be read.
+   */
+  static isPathInsideRoot(rootPath, targetPath) {
+    const relative = path.relative(
+      path.resolve(rootPath),
+      path.resolve(targetPath)
+    )
+    if (relative === "") {
+      return true
+    }
+    if (path.isAbsolute(relative)) {
+      return false
+    }
+    return relative !== ".." && !relative.startsWith(".." + path.sep)
   }
 
   /**
