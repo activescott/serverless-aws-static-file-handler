@@ -8,6 +8,7 @@ chai.use(chaiAsPromised)
 const expect = chai.expect
 
 const path = require("path")
+const sinon = require("sinon")
 const StaticFileHandler = require("../StaticFileHandler.js")
 
 const STATIC_FILES_PATH = path.join(__dirname, "./data/testfiles/")
@@ -360,6 +361,77 @@ describe("StaticFileHandler", function () {
           return response
         })
       })
+    })
+  })
+
+  describe("paths outside clientFilesPath", function () {
+    // src/test/StaticFileHandler.js sits two levels above STATIC_FILES_PATH
+    const OUTSIDE = "/../../StaticFileHandler.js"
+
+    it("should return 404 for event.path", async function () {
+      const h = new StaticFileHandler(STATIC_FILES_PATH)
+      const response = await h.get(mockEvent({ path: OUTSIDE }), null)
+      expect(response).to.have.property("statusCode", 404)
+      expect(response.body).to.not.include("mockEventV2")
+    })
+
+    it("should return 404 for path parameters", async function () {
+      const h = new StaticFileHandler(STATIC_FILES_PATH)
+      const event = mockEvent({
+        path: "/binary/x",
+        pathParameters: { pathvar: "../../StaticFileHandler.js" },
+      })
+      const response = await h.get(event, null)
+      expect(response).to.have.property("statusCode", 404)
+      expect(response.body).to.not.include("mockEventV2")
+    })
+
+    it("should return 404 for httpApi v2", async function () {
+      const h = new StaticFileHandler(STATIC_FILES_PATH)
+      const response = await h.get(mockEventV2(OUTSIDE), null)
+      expect(response).to.have.property("statusCode", 404)
+      expect(response.body).to.not.include("mockEventV2")
+    })
+
+    it("should still serve a path that goes up but stays inside", async function () {
+      const h = new StaticFileHandler(STATIC_FILES_PATH)
+      const response = await h.get(
+        mockEvent({ path: "/vendor/../index.html" }),
+        null
+      )
+      expect(response).to.have.property("statusCode", 200)
+      expect(response.body).to.match(/^<!DOCTYPE html>/)
+    })
+
+    it("should treat the root itself as inside", function () {
+      expect(
+        StaticFileHandler.isPathInsideRoot("/srv/www", "/srv/www/")
+      ).to.equal(true)
+    })
+
+    it("should treat an absolute relative path as outside", function () {
+      // path.relative returns an absolute path when the two paths are on
+      // different Windows drives
+      const stub = sinon.stub(path, "relative").returns("/elsewhere/secret.txt")
+      try {
+        expect(
+          StaticFileHandler.isPathInsideRoot(
+            "/srv/www",
+            "/elsewhere/secret.txt"
+          )
+        ).to.equal(false)
+      } finally {
+        stub.restore()
+      }
+    })
+
+    it("should not treat a sibling directory with the same prefix as inside", function () {
+      expect(
+        StaticFileHandler.isPathInsideRoot("/srv/www", "/srv/www-secret/a.txt")
+      ).to.equal(false)
+      expect(
+        StaticFileHandler.isPathInsideRoot("/srv/www", "/srv/www/a.txt")
+      ).to.equal(true)
     })
   })
 
