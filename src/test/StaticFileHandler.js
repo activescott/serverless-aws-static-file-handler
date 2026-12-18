@@ -7,6 +7,8 @@ const chaiAsPromised = require("chai-as-promised")
 chai.use(chaiAsPromised)
 const expect = chai.expect
 
+const fs = require("fs")
+const os = require("os")
 const path = require("path")
 const sinon = require("sinon")
 const StaticFileHandler = require("../StaticFileHandler.js")
@@ -432,6 +434,75 @@ describe("StaticFileHandler", function () {
       expect(
         StaticFileHandler.isPathInsideRoot("/srv/www", "/srv/www/a.txt")
       ).to.equal(true)
+    })
+  })
+
+  describe("symlinks inside clientFilesPath", function () {
+    let tmp, root
+
+    before(function () {
+      tmp = fs.mkdtempSync(path.join(os.tmpdir(), "sfh-symlink-"))
+      root = path.join(tmp, "root")
+      const outside = path.join(tmp, "outside")
+      fs.mkdirSync(root)
+      fs.mkdirSync(outside)
+      fs.writeFileSync(path.join(root, "index.html"), "<!DOCTYPE html>inside")
+      fs.writeFileSync(path.join(outside, "secret.txt"), "outside-secret")
+      try {
+        fs.symlinkSync(
+          path.join(outside, "secret.txt"),
+          path.join(root, "file-link.txt")
+        )
+        fs.symlinkSync(outside, path.join(root, "dir-link"), "dir")
+        fs.symlinkSync(
+          path.join(root, "index.html"),
+          path.join(root, "inside-link.html")
+        )
+        fs.symlinkSync(root, path.join(tmp, "root-link"), "dir")
+      } catch (err) {
+        // creating symlinks needs extra privileges on some Windows setups
+        this.skip()
+      }
+    })
+
+    after(function () {
+      if (tmp) {
+        fs.rmSync(tmp, { recursive: true, force: true })
+      }
+    })
+
+    it("should return 404 for a file symlink that points outside", async function () {
+      const h = new StaticFileHandler(root)
+      const response = await h.get(mockEvent({ path: "/file-link.txt" }), null)
+      expect(response).to.have.property("statusCode", 404)
+      expect(response.body).to.not.include("outside-secret")
+    })
+
+    it("should return 404 for a file under a directory symlink that points outside", async function () {
+      const h = new StaticFileHandler(root)
+      const response = await h.get(
+        mockEvent({ path: "/dir-link/secret.txt" }),
+        null
+      )
+      expect(response).to.have.property("statusCode", 404)
+      expect(response.body).to.not.include("outside-secret")
+    })
+
+    it("should serve a symlink that points inside", async function () {
+      const h = new StaticFileHandler(root)
+      const response = await h.get(
+        mockEvent({ path: "/inside-link.html" }),
+        null
+      )
+      expect(response).to.have.property("statusCode", 200)
+      expect(response.body).to.include("inside")
+    })
+
+    it("should serve files when clientFilesPath is itself a symlink", async function () {
+      const h = new StaticFileHandler(path.join(tmp, "root-link"))
+      const response = await h.get(mockEvent({ path: "/index.html" }), null)
+      expect(response).to.have.property("statusCode", 200)
+      expect(response.body).to.include("inside")
     })
   })
 
