@@ -7,6 +7,7 @@ const path = require("path")
 const util = require("util")
 const readFileAsync = util.promisify(fs.readFile)
 const accessAsync = util.promisify(fs.access)
+const realpathAsync = util.promisify(fs.realpath)
 
 // originally from lodash, but never called with a defaultValue
 // https://gist.github.com/jeneg/9767afdcca45601ea44930ea03e0febf
@@ -149,7 +150,13 @@ class StaticFileHandler {
       requestPath = event.path
     }
     let filePath = path.join(this.clientFilesPath, requestPath)
-    if (!StaticFileHandler.isPathInsideRoot(this.clientFilesPath, filePath)) {
+    if (
+      !StaticFileHandler.isPathInsideRoot(this.clientFilesPath, filePath) ||
+      !(await StaticFileHandler.isRealPathInsideRoot(
+        this.clientFilesPath,
+        filePath
+      ))
+    ) {
       // NOTE: avoid leaking full local path
       const fileName = path.basename(filePath)
       return this.responseAsError(`File ${fileName} does not exist`, 404)
@@ -293,6 +300,29 @@ class StaticFileHandler {
       return false
     }
     return relative !== ".." && !relative.startsWith(".." + path.sep)
+  }
+
+  /**
+   * Like isPathInsideRoot, but follows symlinks first, so a link inside the
+   * root that points somewhere else is treated as outside.
+   * A path that doesn't exist yet passes; reading it will return the 404.
+   * @param {string} rootPath The directory files are served from.
+   * @param {string} targetPath The path that is about to be read.
+   */
+  static async isRealPathInsideRoot(rootPath, targetPath) {
+    let realTarget
+    try {
+      realTarget = await realpathAsync(targetPath)
+    } catch (err) {
+      return true
+    }
+    let realRoot
+    try {
+      realRoot = await realpathAsync(rootPath)
+    } catch (err) {
+      return false
+    }
+    return StaticFileHandler.isPathInsideRoot(realRoot, realTarget)
   }
 
   /**
