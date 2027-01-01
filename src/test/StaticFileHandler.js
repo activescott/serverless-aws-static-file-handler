@@ -269,6 +269,23 @@ describe("StaticFileHandler", function () {
     })
 
     describe("MIME Types", function () {
+      for (const file of ["index.html", "app.js"]) {
+        it(`should serve ${file} as UTF-8`, function () {
+          const mimeType = StaticFileHandler.getMimeType(file)
+          const response = StaticFileHandler.readStreamAsResponse(
+            Buffer.from("⏲️"),
+            null,
+            200,
+            mimeType
+          )
+          expect(response.body).to.equal("⏲️")
+          expect(response.isBase64Encoded).to.equal(false)
+          expect(response.headers["Content-Type"]).to.equal(
+            `${mimeType}; charset=utf-8`
+          )
+        })
+      }
+
       it("js.map => application/json", async function () {
         const event = mockEvent({ path: "vendor/output.js.map" })
         let h = new StaticFileHandler(STATIC_FILES_PATH)
