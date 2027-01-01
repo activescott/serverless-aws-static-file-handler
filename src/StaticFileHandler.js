@@ -192,6 +192,13 @@ class StaticFileHandler {
       body = Buffer.from(stream).toString("base64")
     } else {
       body = stream.toString("utf8")
+      if (
+        mimeType === "text/html" ||
+        mimeType === "text/javascript" ||
+        mimeType === "application/javascript"
+      ) {
+        mimeType = mimetypes.contentType(mimeType)
+      }
     }
     return StaticFileHandler.readStringAsResponse(
       body,
